@@ -1,0 +1,17 @@
+{
+    "env": {
+        "exclude": [
+            "node_modules",
+            ".git",
+            ".github",
+            "src"
+        ],
+        "enableSymbolCache": false,
+        "mcmetaSummaryOverrides": {
+            "commands": {
+                "path": "./resources/integrated_server_commands.json",
+                "replace": false
+            }
+        }
+    }
+}

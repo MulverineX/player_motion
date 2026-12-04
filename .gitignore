@@ -1,2 +1,11 @@
 *.zip
-node_modules
+
+node_modules/
+.env
+.sandstone/
+resources/cache/
+resources/world/
+.temp/
+
+# Symlink to ../sandstone/patches/ for bun link workaround
+/patches
