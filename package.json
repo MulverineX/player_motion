@@ -34,5 +34,8 @@
     "@types/bun": "latest",
     "sandstone-cli": "^2.7.0-alpha.1",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "sandstone": "link:sandstone"
   }
 }

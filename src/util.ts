@@ -24,6 +24,12 @@ export function add_header(mcfunction: MCFunctionClass, description: string, dir
     const bc = () => raw('#')
     c(`> ${mcfunction.name}`)
     c(`#`)
+    if (directives?.deprecated) {
+        for (const line of directives.deprecated.split('\n')) {
+            c(` @deprecated - ${line}`)
+        }
+        bc()
+    }
     for (const line of description.split('\n')) {
         c(` ${line}`)
     }
