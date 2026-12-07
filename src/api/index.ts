@@ -109,6 +109,7 @@ const local_launch_flow = () => {
             .return.run(() => launch_main())
     })
     section('Else, proceed with rotation calculation', () => {
+        // TODO: Switch to hardcoded UUID
         const probe = (axis: string) => Selector('@e', {
             type: 'minecraft:marker',
             tag: `${probe_tag}.${axis}`,
@@ -218,7 +219,7 @@ MCFunction('api/launch_looking', (self) => {
         launch[1]['='](0)
 
         h3('Convert the legacy crystal-tuned strength into the `apply_impulse` method z component, stored in the #z score')
-        launch[2].set(legacy_convert(strength).score())
+        legacy_convert(strength).score(launch[2])
     })
     local_launch_flow()
 })
@@ -233,16 +234,13 @@ const global = [
 const global_launch_flow = () => {
     section('Convert to local launch vector', () => {
         h3('Store the player\'s rotation (yaw and pitch) into storage')
-        const rotation = Data('storage', 'internal/temp')
-        const yaw_storage = rotation.select('yaw')
-        const pitch_storage = rotation.select('pitch')
+        const rotation = Data('storage', 'internal/temp', 'rotation')
 
-        yaw_storage.set(Data('entity', '@s', 'Rotation[0]'))
-        pitch_storage.set(Data('entity', '@s', 'Rotation[1]'))
+        // TODO: Grab rotation by rotating the forceloaded marker and reading it instead
+        rotation.set(Data('entity', '@s', 'Rotation'))
 
         h3('Convert the global launch vector into the player\'s local frame')
-        // See `local_launch` for the frame this projects onto.
-        const { x, y, z } = local_launch(launch[0], launch[1], launch[2], yaw_storage, pitch_storage)
+        const { x, y, z } = local_launch(...launch, rotation.select('[0]'), rotation.select('[1]'))
 
         h3('Store the local launch vector into the launch scores')
         launch[0].set(x.data(), 1)
@@ -306,22 +304,14 @@ MCFunction('api/launch_xyz', (self) => {
     )
     section('Initialize', () => {
         h3('If the player is riding a vehicle, fail the launch, the new API requires unmounted players before launching')
-        execute.on('vehicle').run(() => _.return.fail())
+        execute.on('vehicle').run.returnCmd.fail()
 
         h3('If all input components are zero, return `0` to indicate no motion was applied')
         _.if(_.and(launch_input.map(axis => axis['=='](0)))).return(0)
     })
     section('Convert', () => {
         h3('Convert each legacy crystal-tuned input component into an `apply_impulse` launch vector component, stored in the #x/#y/#z scores')
-        launch_input.forEach((input, i) => {
-            /**
-             * TODO:
-             * this should use a new overload via: `legacy_convert(input).score(launch[i])` and it should be one command per conversion, not three.
-             * TODO:
-             * `execute store result score #z player_motion.internal.dummy run compute default integer player_motion:math_0_branch_01jv2a74`
-             */ 
-            launch[i].set(legacy_convert(input).score())
-        })
+        launch_input.forEach((input, i) => legacy_convert(input).score(launch[i]))
     })
     global_launch_flow()
 })

@@ -32,10 +32,10 @@
   "license": "MIT",
   "devDependencies": {
     "@types/bun": "latest",
-    "sandstone-cli": "^2.7.0-alpha.1",
+    "sandstone-cli": "^2.7.0-alpha.2",
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "sandstone": "link:sandstone"
+    "sandstone": "^1.2.37-alpha.1"
   }
 }
