@@ -20,8 +20,9 @@ export default {
       type: 'integrated',
       mods: {
         packtest: false,
+        commandcrafter: false,
         additionalMods: [{
-          url: 'https://github.com/sandstone-mc/packtest-mod/releases/download/2.7.0/packtest-2.7.0.jar'
+          url: 'https://github.com/sandstone-mc/packtest-mod/releases/download/2.9.0/packtest-2.9.0.jar'
         }]
       }
     }

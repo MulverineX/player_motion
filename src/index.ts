@@ -1,5 +1,1 @@
-import './api/index'
-import './internal/enchantment'
-import './internal/init'
-import './internal/launch/main'
-import './internal/launch/reset'
+import './api'

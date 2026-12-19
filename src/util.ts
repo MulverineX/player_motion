@@ -2,6 +2,8 @@ import { type AllowConst, raw, type MCFunctionClass, type Score } from 'sandston
 import type { Range } from 'sandstone/arguments'
 import { rangeParser } from 'sandstone/variables'
 
+export type Tuple<T, N extends number, R extends readonly unknown[] = []> = R['length'] extends N ? R : Tuple<T, N, readonly [T, ...R]>
+
 type IMPDocDirectives = {
     deprecated?: string,
     scores?: AllowConst<IMPDocScore[]>,
