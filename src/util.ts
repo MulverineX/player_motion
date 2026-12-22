@@ -20,6 +20,20 @@ type IMPDocScore = {
 }
 
 export const bl = () => raw('')
+/**
+ * Turns numeric components into a filesystem-safe resource name segment.
+ *
+ * Resource names only accept `[a-z0-9_.-/]`, so every character a numeric literal can contain
+ * outside that set - the sign of a negative number and the decimal point - becomes `_`:
+ * `[-1.5, 0, 2]` becomes `_1_5_0_2`.
+ */
+export const numeric_resource_name = (components: readonly number[]) =>
+    components.map((component) => String(component).replace(/[^a-z0-9]/g, '_')).join('_')
+/**
+ * ```mcfunction
+ * #Comment Here
+ * ```
+ */
 export const c = (comment: string) => raw(`#${comment}`)
 
 export function add_header(mcfunction: MCFunctionClass, description: string, directives?: AllowConst<IMPDocDirectives>) {
@@ -94,6 +108,11 @@ export function section(title: string, code: () => void) {
     bl()
 }
 
+/**
+ * ```mcfunction
+ * ## Title Here
+ * ```
+ */
 export function h3(title: string) {
     c(`# ${title}`)
 }

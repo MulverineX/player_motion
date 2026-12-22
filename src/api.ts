@@ -1,12 +1,12 @@
-import { _, DataPointClass, type EnchantmentClass, execute, MCFunction, Score } from 'sandstone'
+import { _, DataPointClass, execute, MCFunction, Score } from 'sandstone'
+import { coordinatesParser } from 'sandstone/variables'
 import type { Coordinates } from 'sandstone/arguments'
 
-import { add_header, h3, indentnt, section, Tuple } from './util'
+import { add_header, h3, indentnt, section, type Tuple } from './util'
 import { legacy_convert } from './convert_from_legacy'
-import { exit_if_zero, global_description, impdoc_meta, xyz_internal, local_description, xyz, launch_obj } from './shared'
+import { exit_if_zero, global_description, impdoc_meta, launch_obj, local_description, xyz_internal, xyz, type DynamicVector } from './shared'
 import * as crystal from './source/crystal'
 import * as enchantment from './source/enchantment'
-import { coordinatesParser } from 'sandstone/variables'
 
 MCFunction('api/crystal/launch_global_xyz', (self) => {
     add_header(self,
@@ -65,51 +65,48 @@ MCFunction('api/enchantment/launch_local_xyz', (self) => {
     enchantment.local_launch()
 })
 
-// TODO: types
-const static_global_vector_crystals = new Map<string, {}>()
-const static_local_vector_enchantments = new Map<string, EnchantmentClass>()
+const is_launch_vector = (vector: DynamicVector | Coordinates): vector is DynamicVector => {
+    if (!Array.isArray(vector)) return false
+    const [first] = vector as unknown as readonly unknown[]
+    return first instanceof Score || first instanceof DataPointClass
+}
 
 export function launch(
     vector: Coordinates,
     source?: 'crystal' | 'enchantment',
 ): void
 export function launch(
-    vector: ([Score, Score, Score] | [DataPointClass, DataPointClass, DataPointClass]),
+    vector: DynamicVector,
     plane?: 'local' | 'global',
     source?: 'crystal' | 'enchantment',
 ): void
 export function launch(
-    vector_: ([Score, Score, Score] | [DataPointClass, DataPointClass, DataPointClass] | Coordinates),
+    vector_: DynamicVector | Coordinates,
     planeOrSource?: 'local' | 'global' | 'crystal' | 'enchantment',
     source_?: 'crystal' | 'enchantment',
 ) {
-    if (Array.isArray(vector_)) {
-        if (vector_[0] instanceof Score) {
-            const vector = vector_ as Tuple<Score, 3>
-            const plane = (planeOrSource ?? 'global') as 'local' | 'global'
-            const source = source_ ?? 'crystal'
+    if (is_launch_vector(vector_)) {
+        const plane = (planeOrSource ?? 'global') as 'local' | 'global'
+        const source = source_ ?? 'crystal'
 
-            // TODO: Use the input scores instead of the zyz api.launch scores and launch
-            return
-        }
-        if (vector_[1] instanceof DataPointClass) {
-            const vector = vector_ as Tuple<DataPointClass, 3>
-            const plane = (planeOrSource ?? 'global') as 'local' | 'global'
-            const source = source_ ?? 'crystal'
-
-            // TODO: Skip score intermediary (except when needed for the enchantment bitfield storing) and launch
-            return
-        }
+        if (source === 'crystal') crystal.launch_inputs(vector_, plane)
+        else enchantment.launch_inputs(vector_, plane)
+        return
     }
+
     const coordinates = coordinatesParser(vector_)
     const plane = coordinates.values[0][0] === '^' ? 'local' : 'global'
-    const vector = coordinates.values.map(c => plane === 'local' ? Number(c.slice(1)) : Number(c)) as [number, number, number]
+    const vector = coordinates.values.map((c: string) => plane === 'local' ? Number(c.slice(1)) : Number(c)) as unknown as Tuple<number, 3>
     const source = (planeOrSource ?? 'crystal') as 'crystal' | 'enchantment'
 
-    // TODO: For crystal, if the plane is `global`, this means pre-calculated end crystal count/positions relative to the player for every possible context
-    // TODO: For enchantment, if the plane is `local`, this means a dedicated enchantment for every unique vector that is used on the "context rotation is the same as player rotation" route.
-    // TODO: Launch
-    return
+    if (source === 'crystal') {
+        if (plane === 'local') crystal.launch_inputs(vector, 'local')
+        else crystal.launch_static_global_inputs(vector)
+        return
+    }
+
+    if (plane === 'global') enchantment.launch_inputs(vector, 'global')
+    else enchantment.launch_static_local_inputs(vector)
 }
 
 const guard_player = () => {

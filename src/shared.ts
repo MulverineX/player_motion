@@ -1,12 +1,7 @@
-import { _, forceload, item, MCFunction, NBT, Objective, summon } from 'sandstone'
-import { bl, h3 } from './util'
-import { trigger_bat_tag, trigger_bat_uuid } from './source/crystal'
+import { _, forceload, MCFunction, NBT, Objective, Score, summon, UUID, type DataPointClass } from 'sandstone'
+import { bl, h3, Tuple } from './util'
 
-/** The persistent probe marker, addressed by UUID. */
-export const probe_marker = '6ff279cf-bbfd-479e-9c73-cc34758659cc'
-
-/** Fixed UUID for the persistent probe marker, so it is always the same entity. */
-export const probe_marker_uuid = [1878161871, -1141028962, -1670132684, 1971739084]
+export const marker = UUID([1878161871, -1141028962, -1670132684, 1971739084])
 
 export const launch_obj = Objective.create('api.launch')
 
@@ -15,6 +10,12 @@ export const xyz = [
     launch_obj('$y'),
     launch_obj('$z'),
 ] as const
+
+export type LaunchVectorComponent = Score | DataPointClass<'storage'> | number
+
+export type DynamicVector = Tuple<Score, 3> | Tuple<DataPointClass<'storage'>, 3>
+
+export const is_score_vector = (vector: DynamicVector | Tuple<number, 3>): vector is Tuple<Score, 3> => vector[0] instanceof Score
 
 export const global_description = [
     'Global X (east) velocity to launch with',
@@ -49,32 +50,9 @@ export const exit_if_zero = () => {
     bl()
 }
 
-export const launch_reset = MCFunction('internal/launch/reset', () => {
-    h3('Per Smithed specification, clear saddle slot after use rather than just removing the enchantment')
-    item.replace.entity('@s', 'saddle').with('minecraft:air')
-})
-
 MCFunction('internal/init', () => {
     forceload.remove([0, 0])
     forceload.add([0, 0])
 
-    summon('minecraft:bat', '0 0 0', {
-        UUID: NBT.intArray(trigger_bat_uuid),
-        Tags: [trigger_bat_tag],
-        NoAI: true,
-        Silent: true,
-        NoGravity: true,
-        PersistenceRequired: true,
-        Health: NBT.float(1_000_000),
-        attributes: [{ id: 'minecraft:max_health', base: 1_000_000.0 }],
-        active_effects: [{
-            id: 'minecraft:regeneration',
-            amplifier: NBT.byte(127),
-            duration: NBT.int(-1),
-            show_particles: false,
-            show_icon: false,
-        }],
-    })
-
-    summon('minecraft:marker', '0 0 0', { UUID: NBT.intArray(probe_marker_uuid) })
+    summon('minecraft:marker', '0 0 0', { UUID: NBT.intArray(marker.known) })
 }, { runOnLoad: true })

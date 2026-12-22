@@ -1,6 +1,6 @@
-import { _, Advancement, attribute, damage, Data, execute, gamemode, kill, Macro as $, MCFunction, Selector, tp, NBT, Float, Integer, type DataPointClass } from 'sandstone'
-import { h3, section } from '../util'
-import { dummy, exit_if_zero, probe_marker, xyz } from '../shared'
+import { _, attribute, damage, Data, execute, gamemode, Macro as $, MCFunction, Selector, tp, NBT, Float, Integer, type MCFunctionClass, UUID } from 'sandstone'
+import { h3, numeric_resource_name, section, type Tuple } from '../util'
+import { dummy, exit_if_zero, is_score_vector, marker, xyz, type DynamicVector, type LaunchVectorComponent } from '../shared'
 
 /**
  * Solves for the end crystal placement that makes the summed explosion knockback equal the
@@ -18,12 +18,16 @@ import { dummy, exit_if_zero, probe_marker, xyz } from '../shared'
  * A single crystal cannot deliver more than `1 - h / 12` (the crystal would have to sit on the
  * eye to keep the direction exact), so the power is split evenly across `count` crystals.
  */
-export const crystal_offsets = _.Math({ dx: Float, dy: Float, dz: Float, count: Integer }, (_,
+const crystal_offsets = _.Math({ dx: Float, dy: Float, dz: Float, count: Integer }, (_,
     vx: Float, vy: Float, vz: Float,
-    eye_y: Float, feet_y: Float,
+    eye_height: Float,
+    input_scale: Float,
 ) => {
-    const power = _.vectorLength(vx, vy, vz)
-    const eye_height = _.subtract(eye_y, feet_y)
+    const x = _.multiply([vx, input_scale])
+    const y = _.multiply([vy, input_scale])
+    const z = _.multiply([vz, input_scale])
+
+    const power = _.vectorLength(x, y, z)
 
     const max_power = _.subtract(_.float(1), _.divide(_.add(eye_height, 0.5), 12))
     const count = _.integer(_.ceil(_.divide(power, max_power)))
@@ -31,11 +35,11 @@ export const crystal_offsets = _.Math({ dx: Float, dy: Float, dz: Float, count: 
     const feet_distance = _.multiply(_.subtract(_.float(1), crystal_power), 12)
 
     const horizontal_sq = _.divide(
-        _.add(_.multiply(vx, vx), _.multiply(vz, vz)),
+        _.add(_.multiply(x, x), _.multiply(z, z)),
         _.multiply(power, power),
     )
     const eye_distance = _.add(
-        _.multiply(_.divide(vy, power), eye_height),
+        _.multiply(_.divide(y, power), eye_height),
         _.sqrt(_.subtract(
             _.multiply(feet_distance, feet_distance),
             _.multiply(_.multiply(eye_height, eye_height), horizontal_sq),
@@ -45,164 +49,245 @@ export const crystal_offsets = _.Math({ dx: Float, dy: Float, dz: Float, count: 
     const scale = _.divide(eye_distance, power)
 
     _.return({
-        dx: _.multiply(scale, vx).negate(),
-        dy: _.multiply(scale, vy).negate(),
-        dz: _.multiply(scale, vz).negate(),
+        dx: _.multiply(scale, x).negate(),
+        dy: _.multiply(scale, y).negate(),
+        dz: _.multiply(scale, z).negate(),
         count,
     })
 })
 
-/**
- * Converts a launch vector in the player's look frame into the global frame.
- *
- * This is the inverse of the rotation `apply_impulse` applies, `rotationY(-yaw) * rotationX(pitch)`.
- */
-export const local_to_global = _.Math({ x: Float, y: Float, z: Float }, (_,
-    lx: Float, ly: Float, lz: Float,
-    yaw: Float, pitch: Float,
-) => {
-    const yaw_radians = _.toRadians(yaw)
-    const pitch_radians = _.toRadians(pitch)
-    const sin_yaw = _.sine(yaw_radians)
-    const cos_yaw = _.cosine(yaw_radians)
-    const sin_pitch = _.sine(pitch_radians)
-    const cos_pitch = _.cosine(pitch_radians)
+type CrystalPlacement = {
+    dx: number,
+    dy: number,
+    dz: number,
+    count: number,
+}
 
-    const depth = _.add(_.multiply(lz, cos_pitch), _.multiply(ly, sin_pitch))
+type CrystalPlacementContext = {
+    eye_height: number,
+    placement: CrystalPlacement,
+}
 
-    _.return({
-        x: _.subtract(_.multiply(lx, cos_yaw), _.multiply(depth, sin_yaw)),
-        y: _.subtract(_.multiply(ly, cos_pitch), _.multiply(lz, sin_pitch)),
-        z: _.add(_.multiply(lx, sin_yaw), _.multiply(depth, cos_yaw)),
+const eye_heights = [1.62, 1.27, 0.4, 0.2] as const
+
+function classify_eye_height(on_match: (index: number) => void) {
+    for (let i = 1; i < eye_heights.length; i++) {
+        const threshold = (eye_heights[i - 1] + eye_heights[i]) / 2
+        execute.at('@s').anchored('eyes').positioned('^ ^ ^')
+            .if.entity(Selector('@s', { distance: [null, threshold] }))
+            .run(() => on_match(i))
+    }
+}
+
+const crystal = UUID([-2011240449, -311144939, -1094793077, -197268005])
+
+const storage = Data('storage', 'internal/crystal')
+const vector_point = storage.select('vector')
+
+function trigger_crystal_launch(
+    vx: LaunchVectorComponent = vector_point.select('[0]'),
+    vy: LaunchVectorComponent = vector_point.select('[1]'),
+    vz: LaunchVectorComponent = vector_point.select('[2]'),
+    input_scale = 1,
+) {
+    const placement = storage.select('placement')
+    const eye_height = storage.select('eye_height')
+
+    section('Classify the player eye height from their eye position', () => {
+        eye_height.set(NBT.float(eye_heights[0]))
+        classify_eye_height((i) => eye_height.set(NBT.float(eye_heights[i])))
     })
-})
 
-export const trigger_bat_tag = 'player_motion.internal.crystal.trigger'
+    const crystals = dummy('#crystals')
+    const dx = placement.select('dx')
+    const dy = placement.select('dy')
+    const dz = placement.select('dz')
 
-/** The persistent trigger bat, addressed by UUID in the `damage` command. */
-export const trigger_bat = '2a7c365c-6c90-4fc3-85e8-ee1c0b1a12bc'
-
-/** Fixed UUID for the persistent trigger bat, so it is always the same entity. */
-export const trigger_bat_uuid = [712783452, 1821396931, -2048332260, 186258108]
-
-const crystal = Data('storage', 'internal/crystal')
-const crystal_vector = crystal.select('vector')
-
-const trigger_advancement = Advancement('internal/crystal/trigger', {
-    criteria: {
-        requirement: {
-            trigger: 'minecraft:player_hurt_entity',
-            conditions: {
-                entity: {
-                    type: 'minecraft:entity_properties',
-                    entity: 'this',
-                    predicate: {
-                        entity_type: 'minecraft:bat',
-                        entity_tags: { all_of: [trigger_bat_tag] },
-                    },
-                },
-            },
-        },
-    },
-    rewards: { function: MCFunction('internal/crystal/launch', () => {
-        trigger_advancement.revoke('@s')
-
-        const resistance_modifier = 'player_motion:disable_knockback_resistance'
-
-        section('Make the explosions harmless and the knockback unresisted', () => {
-            h3('Force the explosion knockback resistance to zero, whatever else changed it')
-            attribute('@s', 'minecraft:explosion_knockback_resistance').add(resistance_modifier, -1, 'add_multiplied_total')
-
-            h3('Survival players would be hurt by the blasts, creative players are not, and a grounded creative player is still knocked back')
-            gamemode('creative')
-        })
-
-        section('Move the player into empty sky so the blasts have nothing to destroy and nothing blocks them', () => {
-            tp('@s', '~ ~10000 ~')
-        })
-
-        const crystal_eye = crystal.select('eye')
-        const crystal_feet = crystal.select('feet')
-        section('Measure the eye and feet positions the explosions are computed from', () => {
-            h3('Probe the eye position with a marker, `anchored eyes` only shifts local coordinates, so step through `^ ^ ^`')
-            const eye_tag = 'player_motion.internal.crystal.eye'
-            execute.at('@s').anchored('eyes').positioned('^ ^ ^').run.summon('minecraft:marker', '~ ~ ~', { Tags: [eye_tag] })
-            crystal_eye.set(Data('entity', Selector('@e', { type: 'minecraft:marker', tag: eye_tag, limit: 1 }), 'Pos'))
-            kill(Selector('@e', { type: 'minecraft:marker', tag: eye_tag }))
-
-            h3('The falloff is measured from the feet position')
-            crystal_feet.set(Data('entity', '@s', 'Pos'))
-        })
-
-        const { dx, dy, dz, count } = crystal_offsets(
-            crystal_vector.select('[0]'), crystal_vector.select('[1]'), crystal_vector.select('[2]'),
-            crystal_eye.select('[1]'), crystal_feet.select('[1]'),
+    section('Calculate crystal placements', () => {
+        const placements = crystal_offsets(
+            vx, vy, vz,
+            eye_height,
+            input_scale,
         )
-        const { dxP, dyP, dzP } = { dxP: dx.data(), dyP: dy.data(), dzP: dz.data() }
-        const crystals = dummy('#crystals')
-        count.score(crystals)
+        placements.dx.data(dx)
+        placements.dy.data(dy)
+        placements.dz.data(dz)
+        placements.count.score(crystals)
+    })
 
-        section('Detonate one crystal at a time at the solved offset, every blast adds to the player\'s motion', () => {
-            _.while(crystals['>='](1), () => {
-                crystals['-='](1)
+    const resistance_modifier = 'player_motion:disable_knockback_resistance'
 
-                _.with([dxP, dyP, dzP], () => {
-                    $.execute.at('@s').anchored('eyes').positioned('^ ^ ^').positioned($`~${dxP} ~${dyP} ~${dzP}`)
-                        .run.summon('minecraft:end_crystal', '~ ~ ~', { UUID: NBT.intArray([-2011240449, -311144939, -1094793077, -197268005]) })
-                })
-                damage('881ee7ff-ed74-4e15-bebe-c88bf43deddb', 0)
+    section('Make the explosions harmless and the knockback unresisted', () => {
+        h3('Force the explosion knockback resistance to zero, whatever else changed it')
+        attribute('@s', 'minecraft:explosion_knockback_resistance').add(resistance_modifier, -1, 'add_multiplied_total')
+
+        h3('Survival players would be hurt by the blasts, creative players are not, and a grounded creative player is still knocked back')
+        gamemode('creative')
+    })
+
+    section('Move the player into empty sky so the blasts have nothing to destroy and nothing blocks them', () => {
+        tp('@s', '~ ~10000 ~')
+    })
+
+    section('Detonate one crystal at a time at the solved offset, every blast adds to the player\'s motion', () => {
+        _.doWhile(crystals['>='](1), () => {
+            crystals['-='](1)
+
+            _.with({ dx, dy, dz }, () => {
+                $.execute.at('@s').anchored('eyes').positioned('^ ^ ^').positioned($`~${dx} ~${dy} ~${dz}`)
+                    .run.summon('minecraft:end_crystal', '~ ~ ~', { UUID: NBT.intArray(crystal.known) })
             })
+            damage(crystal, 0)
         })
+    })
 
-        section('Restore the player', () => {
-            tp('@s', '~ ~ ~')
-            gamemode('survival')
-            attribute('@s', 'minecraft:explosion_knockback_resistance').remove(resistance_modifier)
+    section('Restore the player', () => {
+        tp('@s', '~ ~ ~')
+        gamemode('survival')
+        attribute('@s', 'minecraft:explosion_knockback_resistance').remove(resistance_modifier)
+    })
+}
+
+const static_global_vector_crystals = new Map<string, { contexts: CrystalPlacementContext[], functions: MCFunctionClass[] }>()
+
+export const launch_static_global_inputs = (vector: Tuple<number, 3>) => {
+    const key = vector.join(',')
+    let cached = static_global_vector_crystals.get(key)
+    if (!cached) {
+        const [vx, vy, vz] = vector
+        const power = Math.sqrt(vx * vx + vy * vy + vz * vz)
+
+        if (power === 0) {
+            return eye_heights.map((eye_height) => ({
+                eye_height,
+                placement: { dx: 0, dy: 0, dz: 0, count: 0 },
+            }))
+        }
+
+        const horizontal_sq = (vx * vx + vz * vz) / (power * power)
+
+        const contexts = eye_heights.map((eye_height) => {
+            const max_power = 1 - (eye_height + 0.5) / 12
+            const count = Math.ceil(power / max_power)
+            const crystal_power = power / count
+            const feet_distance = 12 * (1 - crystal_power)
+            const eye_distance = (vy / power) * eye_height + Math.sqrt(Math.max(0,
+                feet_distance * feet_distance - eye_height * eye_height * horizontal_sq))
+            const scale = eye_distance / power
+
+            return {
+                eye_height,
+                placement: {
+                    dx: -scale * vx,
+                    dy: -scale * vy,
+                    dz: -scale * vz,
+                    count,
+                },
+            }
         })
-    }) },
-})
+        const functions = contexts.map(({ eye_height, placement }) => MCFunction(
+            `internal/static_crystal/${numeric_resource_name(vector)}/${numeric_resource_name([eye_height])}`,
+            () => {
+                const offset = `~${placement.dx} ~${placement.dy} ~${placement.dz}` as const
+                for (let i = 0; i < placement.count; i++) {
+                    execute.at('@s').anchored('eyes').positioned('^ ^ ^').positioned(offset)
+                        .run.summon('minecraft:end_crystal', '~ ~ ~', { UUID: NBT.intArray(crystal.known) })
+                    damage(crystal, 0)
+                }
+            }
+        ))
+        cached = { contexts, functions }
+        static_global_vector_crystals.set(key, cached)
+    }
+    const resistance_modifier = 'player_motion:disable_knockback_resistance'
 
-export const store_launch_vector = () => {
-    h3('Store the input scores as the launch vector, in blocks/tick')
-    crystal_vector.set([0, 0, 0])
-    xyz.forEach((score, i) => execute
-        .store.result(crystal_vector.select(`[${i}]`), 'double', 0.0001)
-        .run.scoreboard.players.get(score))
+    h3('Classify the player eye-height context')
+    const eye_context = dummy('#eye_height')
+    eye_context.set(0)
+    classify_eye_height((i) => eye_context.set(i))
+
+    attribute('@s', 'minecraft:explosion_knockback_resistance').add(resistance_modifier, -1, 'add_multiplied_total')
+    gamemode('creative')
+    tp('@s', '~ ~10000 ~')
+
+    cached.functions.forEach((fn, i) => {
+        execute.if.score(eye_context, 'matches', `${i}`).run(() => fn())
+    })
+
+    tp('@s', '~ ~ ~')
+    gamemode('survival')
+    attribute('@s', 'minecraft:explosion_knockback_resistance').remove(resistance_modifier)
+}
+
+function launch_local_inputs(
+    lx: LaunchVectorComponent = vector_point.select('[0]'),
+    ly: LaunchVectorComponent = vector_point.select('[1]'),
+    lz: LaunchVectorComponent = vector_point.select('[2]'),
+    input_scale = 1,
+) {
+    section('Convert the local launch vector into the global frame', () => {
+        h3('Probe the context rotation with a Marker')
+        tp(marker, '~ ~ ~', '~ ~')
+
+        const rotation = storage.select('rotation')
+        rotation.set(Data('entity', marker, 'Rotation'))
+
+        h3('Teleport the probe marker back to the world origin')
+        execute.in('minecraft:overworld').run.tp(marker, '0 0 0')
+
+        h3('Rotate the launch vector by the context rotation')
+        const { x, y, z } = _.Math({ x: Float, y: Float, z: Float }, (_,
+            lx: Float, ly: Float, lz: Float,
+            yaw: Float, pitch: Float,
+            scale: Float,
+        ) => {
+            const vx = _.multiply([lx, scale])
+            const vy = _.multiply([ly, scale])
+            const vz = _.multiply([lz, scale])
+
+            const yaw_radians = _.toRadians(yaw)
+            const pitch_radians = _.toRadians(pitch)
+            const sin_yaw = _.sine(yaw_radians)
+            const cos_yaw = _.cosine(yaw_radians)
+            const sin_pitch = _.sine(pitch_radians)
+            const cos_pitch = _.cosine(pitch_radians)
+
+            const depth = _.add(_.multiply(vz, cos_pitch), _.multiply(vy, sin_pitch))
+
+            _.return({
+                x: _.subtract(_.multiply(vx, cos_yaw), _.multiply(depth, sin_yaw)),
+                y: _.subtract(_.multiply(vy, cos_pitch), _.multiply(vz, sin_pitch)),
+                z: _.add(_.multiply(vx, sin_yaw), _.multiply(depth, cos_yaw)),
+            })
+        })(
+            lx, ly, lz,
+            rotation.select('[0]'), rotation.select('[1]'),
+            input_scale,
+        )
+        x.data(vector_point.select('[0]'))
+        y.data(vector_point.select('[1]'))
+        z.data(vector_point.select('[2]'))
+    })
+    trigger_crystal_launch()
+}
+
+export const launch_inputs = (vector: DynamicVector | Tuple<number, 3>, plane: 'local' | 'global' = 'global') => {
+    const input_scale = is_score_vector(vector) ? 0.0001 : 1
+
+    if (plane === 'local') {
+        launch_local_inputs(vector[0], vector[1], vector[2], input_scale)
+        return
+    }
+
+    trigger_crystal_launch(vector[0], vector[1], vector[2], input_scale)
 }
 
 export const local_launch = () => {
     exit_if_zero()
-    store_launch_vector()
-    const queue_launch = (x: DataPointClass, y: DataPointClass, z: DataPointClass) => {
-        h3('Store the global launch vector')
-        ;[x, y, z].forEach((value, i) => crystal_vector.select(`[${i}]`).set(value))
-
-        h3('Apply the launch')
-        damage(trigger_bat, 1, 'minecraft:player_attack').by('@s')
-    }
-    section('Convert the local launch vector into the global frame', () => {
-        h3('Probe the context rotation with a Marker')
-        tp(probe_marker, '~ ~ ~', '~ ~')
-
-        const rotation = crystal.select('rotation')
-        rotation.set(Data('entity', probe_marker, 'Rotation'))
-
-        h3('Teleport the probe marker back to the world origin')
-        execute.in('minecraft:overworld').run.tp(probe_marker, '0 0 0')
-
-        h3('Rotate the launch vector by the context rotation')
-        const { x, y, z } = local_to_global(
-            crystal_vector.select('[0]'), crystal_vector.select('[1]'), crystal_vector.select('[2]'),
-            rotation.select('[0]'), rotation.select('[1]'),
-        )
-        queue_launch(x.data(), y.data(), z.data())
-    })
+    launch_local_inputs(xyz[0], xyz[1], xyz[2], 0.0001)
 }
 
 export const global_launch = () => {
     exit_if_zero()
-    store_launch_vector()
-
-    h3('Apply the launch')
-    damage(trigger_bat, 1, 'minecraft:player_attack').by('@s')
+    trigger_crystal_launch(xyz[0], xyz[1], xyz[2], 0.0001)
 }

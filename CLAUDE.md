@@ -9,6 +9,7 @@ Code within Player Motion is done with the snake_case convention, please follow 
 ## Notes
 
 - **Minecraft SNBT supports single-quoted strings** — `'foo'` is valid NBT and parses the same as `"foo"`. Single quotes have been supported in SNBT since 1.13. Don't "fix" generated output that uses single quotes; it's intentional (Sandstone's `JSONTextComponentClass.toString()` emits single-quoted JSON, which is valid NBT).
+- **Avoid reading player NBT directly** — Player NBT access is very expensive for performance. When you need a player property such as rotation or position, probe it onto a marker entity instead (e.g. `execute rotated as @s run tp <marker> ~ ~ ~ ~ ~`, read the marker's `Rotation`, then reset the marker). Even when using the marker adds a few commands, it is usually more optimized than `Data('entity', '@s', ...)` — this applies in this case and many other similar cases.
 
 ### Commands must be generated inside an `MCFunction` context
 
