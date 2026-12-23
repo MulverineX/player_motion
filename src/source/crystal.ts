@@ -2,60 +2,6 @@ import { _, attribute, damage, Data, execute, gamemode, Macro as $, MCFunction, 
 import { h3, numeric_resource_name, section, type Tuple } from '../util'
 import { dummy, exit_if_zero, is_score_vector, marker, xyz, type DynamicVector, type LaunchVectorComponent } from '../shared'
 
-/**
- * Solves for the end crystal placement that makes the summed explosion knockback equal the
- * launch vector.
- *
- * An explosion pushes an entity along `eye - crystal` (normalized) with a power of
- * `1 - |feet - crystal| / 12`, so the direction is measured from the eye while the falloff is
- * measured from the feet. Placing every crystal on the line through the eye that points along
- * the launch vector makes the direction exact, and leaves the distance along that line to solve
- * for the power:
- *
- * `L = h * v_y / |v| + sqrt(D^2 - h^2 * (v_x^2 + v_z^2) / |v|^2)` where `h` is the eye height
- * and `D = 12 * (1 - power)` is the feet to crystal distance that delivers `power`.
- *
- * A single crystal cannot deliver more than `1 - h / 12` (the crystal would have to sit on the
- * eye to keep the direction exact), so the power is split evenly across `count` crystals.
- */
-const crystal_offsets = _.Math({ dx: Float, dy: Float, dz: Float, count: Integer }, (_,
-    vx: Float, vy: Float, vz: Float,
-    eye_height: Float,
-    input_scale: Float,
-) => {
-    const x = _.multiply([vx, input_scale])
-    const y = _.multiply([vy, input_scale])
-    const z = _.multiply([vz, input_scale])
-
-    const power = _.vectorLength(x, y, z)
-
-    const max_power = _.subtract(_.float(1), _.divide(_.add(eye_height, 0.5), 12))
-    const count = _.integer(_.ceil(_.divide(power, max_power)))
-    const crystal_power = _.divide(power, _.float(count))
-    const feet_distance = _.multiply(_.subtract(_.float(1), crystal_power), 12)
-
-    const horizontal_sq = _.divide(
-        _.add(_.multiply(x, x), _.multiply(z, z)),
-        _.multiply(power, power),
-    )
-    const eye_distance = _.add(
-        _.multiply(_.divide(y, power), eye_height),
-        _.sqrt(_.subtract(
-            _.multiply(feet_distance, feet_distance),
-            _.multiply(_.multiply(eye_height, eye_height), horizontal_sq),
-        )),
-    )
-
-    const scale = _.divide(eye_distance, power)
-
-    _.return({
-        dx: _.multiply(scale, x).negate(),
-        dy: _.multiply(scale, y).negate(),
-        dz: _.multiply(scale, z).negate(),
-        count,
-    })
-})
-
 type CrystalPlacement = {
     dx: number,
     dy: number,
@@ -84,13 +30,31 @@ const crystal = UUID([-2011240449, -311144939, -1094793077, -197268005])
 const storage = Data('storage', 'internal/crystal')
 const vector_point = storage.select('vector')
 
+const crystals = dummy('#crystals')
+const placement = storage.select('placement')
+const dx = placement.select('dx')
+const dy = placement.select('dy')
+const dz = placement.select('dz')
+
+// Polymorphism funny
+const summon_crystals = MCFunction('internal/summon_crystals', () => {
+    _.doWhile(crystals['>='](1), () => {
+        crystals['-='](1)
+
+        _.with({ dx, dy, dz }, () => {
+            $.execute.at('@s').anchored('eyes').positioned('^ ^ ^').positioned($`~${dx} ~${dy} ~${dz}`)
+                .run.summon('minecraft:end_crystal', '~ ~ ~', { UUID: NBT.intArray(crystal.known) })
+        })
+        damage(crystal, 0)
+    })
+}, { addToSandstoneCore: false })
+
 function trigger_crystal_launch(
     vx: LaunchVectorComponent = vector_point.select('[0]'),
     vy: LaunchVectorComponent = vector_point.select('[1]'),
     vz: LaunchVectorComponent = vector_point.select('[2]'),
     input_scale = 1,
 ) {
-    const placement = storage.select('placement')
     const eye_height = storage.select('eye_height')
 
     section('Classify the player eye height from their eye position', () => {
@@ -98,13 +62,60 @@ function trigger_crystal_launch(
         classify_eye_height((i) => eye_height.set(NBT.float(eye_heights[i])))
     })
 
-    const crystals = dummy('#crystals')
-    const dx = placement.select('dx')
-    const dy = placement.select('dy')
-    const dz = placement.select('dz')
-
+    /**
+     * Solves for the end crystal placement that makes the summed explosion knockback equal the
+     * launch vector.
+     *
+     * An explosion pushes an entity along `eye - crystal` (normalized) with a power of
+     * `1 - |feet - crystal| / 12`, so the direction is measured from the eye while the falloff is
+     * measured from the feet. Placing every crystal on the line through the eye that points along
+     * the launch vector makes the direction exact, and leaves the distance along that line to solve
+     * for the power:
+     *
+     * `L = h * v_y / |v| + sqrt(D^2 - h^2 * (v_x^2 + v_z^2) / |v|^2)` where `h` is the eye height
+     * and `D = 12 * (1 - power)` is the feet to crystal distance that delivers `power`.
+     *
+     * A single crystal cannot deliver more than `1 - h / 12` (the crystal would have to sit on the
+     * eye to keep the direction exact), so the power is split evenly across `count` crystals.
+     */
     section('Calculate crystal placements', () => {
-        const placements = crystal_offsets(
+        const placements = _.Math({ dx: Float, dy: Float, dz: Float, count: Integer }, (_,
+            vx: Float, vy: Float, vz: Float,
+            eye_height: Float,
+            input_scale: Float,
+        ) => {
+            const x = _.multiply([vx, input_scale])
+            const y = _.multiply([vy, input_scale])
+            const z = _.multiply([vz, input_scale])
+
+            const power = _.vectorLength(x, y, z)
+
+            const max_power = _.subtract(_.float(1), _.divide(_.add(eye_height, 0.5), 12))
+            const count = _.integer(_.ceil(_.divide(power, max_power)))
+            const crystal_power = _.divide(power, _.float(count))
+            const feet_distance = _.multiply(_.subtract(_.float(1), crystal_power), 12)
+
+            const horizontal_sq = _.divide(
+                _.add(_.multiply(x, x), _.multiply(z, z)),
+                _.multiply(power, power),
+            )
+            const eye_distance = _.add(
+                _.multiply(_.divide(y, power), eye_height),
+                _.sqrt(_.subtract(
+                    _.multiply(feet_distance, feet_distance),
+                    _.multiply(_.multiply(eye_height, eye_height), horizontal_sq),
+                )),
+            )
+
+            const scale = _.divide(eye_distance, power)
+
+            _.return({
+                dx: _.multiply(scale, x).negate(),
+                dy: _.multiply(scale, y).negate(),
+                dz: _.multiply(scale, z).negate(),
+                count,
+            })
+        })(
             vx, vy, vz,
             eye_height,
             input_scale,
@@ -125,21 +136,10 @@ function trigger_crystal_launch(
         gamemode('creative')
     })
 
-    section('Move the player into empty sky so the blasts have nothing to destroy and nothing blocks them', () => {
-        tp('@s', '~ ~10000 ~')
-    })
+    h3('Move the player into empty sky so the blasts have nothing to destroy and nothing blocks them')
+    tp('@s', '~ ~10000 ~')
 
-    section('Detonate one crystal at a time at the solved offset, every blast adds to the player\'s motion', () => {
-        _.doWhile(crystals['>='](1), () => {
-            crystals['-='](1)
-
-            _.with({ dx, dy, dz }, () => {
-                $.execute.at('@s').anchored('eyes').positioned('^ ^ ^').positioned($`~${dx} ~${dy} ~${dz}`)
-                    .run.summon('minecraft:end_crystal', '~ ~ ~', { UUID: NBT.intArray(crystal.known) })
-            })
-            damage(crystal, 0)
-        })
-    })
+    section('Detonate one crystal at a time at the solved offset, every blast adds to the player\'s motion', summon_crystals.inline)
 
     section('Restore the player', () => {
         tp('@s', '~ ~ ~')

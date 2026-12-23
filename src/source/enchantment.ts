@@ -282,8 +282,6 @@ function local_launch_internal(
             player_rotation.select('[0]'), player_rotation.select('[1]'),
             input_scale,
         )
-
-        h3('Store the local launch vector into the launch scores')
         x.score(xyz_internal[0])
         y.score(xyz_internal[1])
         z.score(xyz_internal[2])
@@ -379,8 +377,6 @@ export const global_launch = () => {
             rotation.select('[0]'), rotation.select('[1]'),
             1,
         )
-
-        h3('Store the local launch vector into the launch scores')
         x.score(xyz_internal[0])
         y.score(xyz_internal[1])
         z.score(xyz_internal[2])
