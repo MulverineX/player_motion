@@ -65,12 +65,6 @@ MCFunction('api/enchantment/launch_local_xyz', (self) => {
     enchantment.local_launch()
 })
 
-const is_launch_vector = (vector: DynamicVector | Coordinates): vector is DynamicVector => {
-    if (!Array.isArray(vector)) return false
-    const [first] = vector as unknown as readonly unknown[]
-    return first instanceof Score || first instanceof DataPointClass
-}
-
 export function launch(
     vector: Coordinates,
     source?: 'crystal' | 'enchantment',
@@ -85,12 +79,13 @@ export function launch(
     planeOrSource?: 'local' | 'global' | 'crystal' | 'enchantment',
     source_?: 'crystal' | 'enchantment',
 ) {
-    if (is_launch_vector(vector_)) {
+    if (Array.isArray(vector_) && (vector_ instanceof Score || vector_ instanceof DataPointClass)) {
+        const vector = vector_ as unknown as DynamicVector
         const plane = (planeOrSource ?? 'global') as 'local' | 'global'
         const source = source_ ?? 'crystal'
 
-        if (source === 'crystal') crystal.launch_inputs(vector_, plane)
-        else enchantment.launch_inputs(vector_, plane)
+        if (source === 'crystal') crystal.launch_inputs(vector, plane)
+        else enchantment.launch_inputs(vector, plane)
         return
     }
 
